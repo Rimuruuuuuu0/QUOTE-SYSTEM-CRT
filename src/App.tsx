@@ -1569,7 +1569,7 @@ export default function App() {
               </div>
               <div className="flex justify-between py-3 text-sm">
                 <div>
-                  <div>Quotation For: <span className="font-semibold">{view.customer?.name}</span></div>
+                  <div>{view.status === 'Invoiced' ? 'Invoice For:' : 'Quotation For:'} <span className="font-semibold">{view.customer?.name}</span></div>
                   <div>Address: {view.customer?.address}</div>
                   <div>Email: {view.customer?.contact}</div>
                   <div>Contact No.: {view.customer?.contact}</div>
