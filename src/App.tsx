@@ -1548,7 +1548,7 @@ export default function App() {
                 <div>
                   <div className="text-sm text-slate-600">Company Address: {settings.address || settings.store}</div>
                   <div className="text-sm text-slate-600">Tel No.: {settings.contact}</div>
-                  <div className="text-sm text-slate-600">Qtn No.: <span className="num">{view.no}</span></div>
+                  {view.invoiceNo ? <div className="text-sm text-slate-600">Invoice No.: <span className="num">{view.invoiceNo}</span></div> : <div className="text-sm text-slate-600">Qtn No.: <span className="num">{view.no}</span></div>}
                 </div>
                 <div className="text-right">
                   <div className="text-sm text-slate-600">Date: {view.date}</div>
