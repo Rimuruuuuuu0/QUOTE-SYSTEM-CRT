@@ -14,7 +14,7 @@ import { money, photoOf, uid } from '@/lib/utils'
 import { totals, srp, type Product, type Quote, type QuoteItem, type QuoteStatus } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-type Tab = 'dash' | 'new' | 'quotes' | 'products' | 'suppliers' | 'ai' | 'settings'
+type Tab = 'dash' | 'new' | 'quotes' | 'products' | 'suppliers' | 'ai' | 'settings' | 'invoice'
 
 export class CrashBox extends React.Component<{ children: React.ReactNode }, { err: Error | null }> {
   state = { err: null as Error | null }
@@ -44,6 +44,7 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'quotes', label: 'Quotes', icon: <FileText size={15} /> },
   { id: 'products', label: 'Products', icon: <Package size={15} /> },
   { id: 'suppliers', label: 'Suppliers', icon: <Building2 size={15} /> },
+  { id: 'invoice', label: 'Invoices', icon: <FileText size={15} /> },
   { id: 'ai', label: 'Assistant', icon: <Bot size={15} /> },
   { id: 'settings', label: 'Settings', icon: <SettingsIcon size={15} /> },
 ]
@@ -467,6 +468,15 @@ export default function App() {
       const { preparedBy: _, ...sharedSettings } = settings
       saveShared({ products, quotes: quotes.filter((x) => x.id !== r.id), settings: sharedSettings }).catch(() => {})
     } catch {}
+  }
+
+  const convertToInvoice = (r: Quote) => {
+    if (r.status !== 'Accepted') {
+      if (!confirm(`Convert ${r.no} to an invoice? This will mark it as Invoiced.`)) return
+    }
+    const invNo = `INV-${new Date().getFullYear()}-${String((quotes.filter((x) => x.status === 'Invoiced').length + 1)).padStart(4, '0')}`
+    setQuotes((prev) => prev.map((x) => (x.id === r.id ? { ...x, status: 'Invoiced' as QuoteStatus, invoiceNo: invNo, invoiceDate: new Date().toISOString().slice(0, 10) } : x)))
+    toast(`Invoice ${invNo} created for ${r.no}.`)
   }
 
   const persistQuote = (): Quote | null => {
@@ -1079,6 +1089,7 @@ export default function App() {
                             }
                           }}><Plus size={12} /> Duplicate</Button>
                           <Button variant="outline" size="sm" onClick={() => setView(r)}>View</Button>
+                          {r.status === 'Accepted' && <Button variant="accent" size="sm" onClick={() => convertToInvoice(r)}><FileText size={12} /> Invoice</Button>}
                           <Button variant="outline" size="sm" title="Save this quotation to a file" onClick={() => {
                             const a = document.createElement('a')
                             a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' }))
@@ -1092,6 +1103,47 @@ export default function App() {
                 </table>
                 {!filteredQuotes.length && <p className="py-10 text-center text-slate-500">No quotations found. Try another search.</p>}
               </div>
+            </Card>
+          </section>
+        )}
+
+        {tab === 'invoice' && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap gap-3 justify-between items-center">
+              <h1 className="text-2xl font-semibold">Invoices <span className="inline-block h-1.5 w-16 rounded-full bg-gradient-to-r from-brand-blue to-brand-red align-middle ml-1" /></h1>
+            </div>
+            <Card><CardContent className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Input className="pl-9" placeholder="Search invoices — customer, number, invoice no…" value={qsearch} onChange={(e) => setQsearch(e.target.value)} />
+              </div>
+              {(qsearch) && <Button variant="ghost" size="sm" onClick={() => { setQsearch('') }}>Clear</Button>}
+            </CardContent></Card>
+            <p className="text-sm text-slate-500">{quotes.filter((r) => r.status === 'Invoiced').length} invoice(s)</p>
+            <Card>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm min-w-[720px]">
+                  <thead className="text-left text-slate-500"><tr className="border-b"><th className="p-3 font-medium">Invoice No.</th><th>Quotation No.</th><th>Customer</th><th>Date</th><th className="text-right">Total</th><th className="p-3 text-right">Actions</th></tr></thead>
+                  <tbody>
+                    {quotes.filter((r) => r.status === 'Invoiced').map((r) => (
+                      <tr key={r.id} className="border-b last:border-0 border-slate-100 dark:border-slate-800">
+                        <td className="p-3 num">{r.invoiceNo || '—'}</td>
+                        <td className="p-3 num">{r.no}</td>
+                        <td>{r.customer?.name || '—'}</td>
+                        <td>{r.invoiceDate || r.date}</td>
+                        <td className="num text-right">{money(totals(r).total)}</td>
+                        <td className="p-3 text-right whitespace-nowrap space-x-1">
+                          <Button variant="default" size="sm" onClick={() => { setQ(JSON.parse(JSON.stringify(r))); setTab('new') }}><FolderOpen size={12} /> Load</Button>
+                          <Button variant="outline" size="sm" onClick={() => setView(r)}>View</Button>
+                          {r.status === 'Accepted' && <Button variant="accent" size="sm" onClick={() => convertToInvoice(r)}><FileText size={12} /> Invoice</Button>}
+                          <Button variant="ghost" size="sm" className="text-red-600" onClick={() => { changeStatus(r, 'Accepted') }}>Revert</Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {!quotes.filter((r) => r.status === 'Invoiced').length && <p className="py-10 text-center text-slate-500">No invoices yet. Accept a quotation and convert it to an invoice.</p>}
             </Card>
           </section>
         )}

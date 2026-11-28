@@ -46,7 +46,7 @@ export interface QuoteItem {
   price: number
 }
 
-export type QuoteStatus = 'Draft' | 'Sent' | 'Accepted' | 'Declined'
+export type QuoteStatus = 'Draft' | 'Sent' | 'Accepted' | 'Declined' | 'Invoiced'
 
 export interface Quote {
   id: string | null
@@ -61,6 +61,10 @@ export interface Quote {
   status: QuoteStatus
   /** Mode of payment (e.g. Cash, GCash, Bank Transfer, Credit Card). */
   paymentMode?: string
+  /** Invoice number when converted to invoice. */
+  invoiceNo?: string
+  /** Invoice date when converted to invoice. */
+  invoiceDate?: string
 }
 
 export interface Settings {
