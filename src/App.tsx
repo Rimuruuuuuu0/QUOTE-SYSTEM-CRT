@@ -1575,7 +1575,7 @@ export default function App() {
                   <div>Contact No.: {view.customer?.contact}</div>
                 </div>
                 <div className="text-right">
-                  <div>Quotation validity: {view.valid}</div>
+                  {view.status !== 'Invoiced' && <div>Quotation validity: {view.valid}</div>}
                   <div>Prepared by: {preparedBy || 'Christian'}</div>
                   {view.paymentMode && <div>Mode of Payment: {view.paymentMode}</div>}
                 </div>
