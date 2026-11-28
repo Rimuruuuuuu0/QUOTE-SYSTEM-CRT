@@ -288,9 +288,21 @@ export default function App() {
             setProducts(mergedProducts)
 
             setQuotes((prev) => {
-              const liveIds = new Set((live.quotes || []).map((q) => q.id))
-              const localOnly = prev.filter((q) => !liveIds.has(q.id))
-              return [...localOnly, ...(live.quotes || [])]
+              const liveMap = new Map((live.quotes || []).map((q) => [q.id, q]))
+              const merged = prev.map((localQ) => {
+              const liveQ = liveMap.get(localQ.id)
+              if (!liveQ) return localQ
+              const statusRank: Record<string, number> = { Draft: 0, Sent: 1, Accepted: 2, Invoiced: 3, Declined: 0 }
+              const localRank = statusRank[localQ.status] ?? 0
+              const liveRank = statusRank[liveQ.status] ?? 0
+              return localRank >= liveRank ? localQ : liveQ
+            })
+            for (const liveQ of live.quotes || []) {
+              if (!merged.some((q) => q.id === liveQ.id)) {
+                merged.push(liveQ)
+              }
+            }
+            return merged
             })
             setSettings((s) => ({ ...s, ...sharedSettingsLive }))
             savedRef.current = snap
