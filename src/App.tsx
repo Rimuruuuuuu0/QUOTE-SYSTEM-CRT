@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth'
-import { LogOut, Cloud, CloudOff, Plus, FileText, Package, Settings as SettingsIcon, LayoutDashboard, Printer, X, Pencil, Trash2, Save, FolderOpen, Search, Download, Upload, Bot, Sun, Moon, Monitor, ChevronsLeft, ChevronsRight, Building2 } from 'lucide-react'
+import { LogOut, Cloud, CloudOff, Plus, FileText, Package, Settings as SettingsIcon, LayoutDashboard, Printer, X, Pencil, Trash2, Save, FolderOpen, Search, Download, Upload, Bot, Sun, Moon, Monitor, ChevronsLeft, ChevronsRight, Building2, ArrowUp, ArrowDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input, Textarea, Select } from '@/components/ui/input'
@@ -15,6 +15,14 @@ import { totals, srp, type Product, type Quote, type QuoteItem, type QuoteStatus
 import { cn } from '@/lib/utils'
 
 type Tab = 'dash' | 'new' | 'quotes' | 'products' | 'suppliers' | 'ai' | 'settings' | 'invoice'
+
+type ConfirmBox = {
+  title: string
+  message: React.ReactNode
+  confirmLabel: string
+  destructive: boolean
+  onConfirm: () => void
+}
 
 export class CrashBox extends React.Component<{ children: React.ReactNode }, { err: Error | null }> {
   state = { err: null as Error | null }
@@ -85,6 +93,8 @@ export default function App() {
   const [psearch, setPsearch] = useState('')
   const [catFilter, setCatFilter] = useState<string>('All')
   const [filter, setFilter] = useState<'all' | QuoteStatus>('all')
+  const [quoteSort, setQuoteSort] = useState<'newest' | 'oldest'>('newest')
+  const [confirmBox, setConfirmBox] = useState<ConfirmBox | null>(null)
   const [view, setView] = useState<Quote | null>(null)
   const [saving, setSaving] = useState(false)
   const [manualTotal, setManualTotal] = useState<number | null>(null)
@@ -235,11 +245,7 @@ export default function App() {
       for (const pk of apicks) {
         const ex = items.find((i) => i.pid === pk.product.id)
         if (ex) ex.qty += pk.qty
-        else {
-          const cost = pk.product.cost || 0
-          const margin = settings.markup || 20
-          items.push({ key: uid(), pid: pk.product.id, name: pk.product.name, variant: pk.product.variant || '', imageUrl: photoOf(pk.product), qty: pk.qty, cost, margin, price: cost ? srp(cost, margin) : pk.product.price })
-        }
+        else items.push(quoteLineFromProduct(pk.product, pk.qty))
       }
       return { ...prev, items }
     })
@@ -410,18 +416,42 @@ export default function App() {
     )
   }
 
-  const resetQuote = () => setQ({ ...blankQuote(), ...newQuoteNo(settings) })
+  const resetQuote = () => {
+    setQ({ ...blankQuote(), ...newQuoteNo(settings) })
+    setManualTotal(null)
+  }
+
+  /** Build a line from a catalog product using the SAVED product price.
+   * Adding an item must never change that price. The margin is only derived
+   * from the saved price here so manual edits stay consistent — markup is
+   * applied only when the clerk deliberately edits cost / % on the line. */
+  const quoteLineFromProduct = (p: Product, qty = 1): QuoteItem => {
+    const cost = p.cost || 0
+    const savedPrice = p.price || 0
+    const margin = cost > 0
+      ? Math.round(Math.max(0, (savedPrice / cost - 1) * 100))
+      : (settings.markup || 20)
+    return { key: uid(), pid: p.id, name: p.name, variant: p.variant || '', imageUrl: photoOf(p), qty, cost, margin, price: savedPrice }
+  }
 
   const addItem = (p: Product) => {
     setQ((prev) => {
       const ex = prev.items.find((i) => i.pid === p.id)
       if (ex) return { ...prev, items: prev.items.map((i) => (i.pid === p.id ? { ...i, qty: i.qty + 1 } : i)) }
-      const cost = p.cost || 0
-      const margin = settings.markup || 20
-      return { ...prev, items: [...prev.items, { key: uid(), pid: p.id, name: p.name, variant: p.variant || '', imageUrl: photoOf(p), qty: 1, cost, margin, price: cost ? srp(cost, margin) : p.price }] }
+      return { ...prev, items: [...prev.items, quoteLineFromProduct(p)] }
     })
     setSearch('')
   }
+
+  /** Rearrange parts on the quotation sheet (up / down). */
+  const moveItem = (from: number, to: number) =>
+    setQ((prev) => {
+      if (to < 0 || to >= prev.items.length || from === to) return prev
+      const items = [...prev.items]
+      const [moved] = items.splice(from, 1)
+      items.splice(to, 0, moved)
+      return { ...prev, items }
+    })
 
   const setItem = (i: number, patch: Partial<QuoteItem>) => setQ((prev) => ({ ...prev, items: prev.items.map((x, xi) => (xi === i ? { ...x, ...patch } : x)) }))
 
@@ -472,14 +502,25 @@ export default function App() {
     } catch {}
   }
 
-  const deleteQuote = async (r: Quote) => {
-    if (!confirm(`Delete ${r.no}?`)) return
-    if (r.status === 'Accepted') adjustStock(r, 1)
-    setQuotes((prev) => prev.filter((x) => x.id !== r.id))
-    try {
-      const { preparedBy: _, ...sharedSettings } = settings
-      saveShared({ products, quotes: quotes.filter((x) => x.id !== r.id), settings: sharedSettings }).catch(() => {})
-    } catch {}
+  const deleteQuote = (r: Quote) => {
+    setConfirmBox({
+      title: 'Permanently delete quotation?',
+      message: <>
+        You are about to permanently delete <b>{r.no}</b>{r.customer?.name ? <> for <b>{r.customer.name}</b></> : null}{r.date ? <> dated <b>{r.date}</b></> : null}.
+        <span className="block mt-2 text-brand-reddark">This cannot be undone.</span>
+      </>,
+      confirmLabel: 'Delete permanently',
+      destructive: true,
+      onConfirm: () => {
+        if (r.status === 'Accepted') adjustStock(r, 1)
+        setQuotes((prev) => prev.filter((x) => x.id !== r.id))
+        try {
+          const { preparedBy: _, ...sharedSettings } = settings
+          saveShared({ products, quotes: quotes.filter((x) => x.id !== r.id), settings: sharedSettings }).catch(() => {})
+        } catch {}
+        toast(`${r.no} permanently deleted.`)
+      },
+    })
   }
 
   const convertToInvoice = (r: Quote) => {
@@ -591,12 +632,20 @@ export default function App() {
     persistQuote()
   }
 
-  const filteredQuotes = quotes.filter((r) => {
-    const s = qsearch.toLowerCase()
-    const items = Array.isArray(r.items) ? r.items : []
-    const hay = ((r.no || '') + ' ' + (r.customer?.name || '') + ' ' + items.map((i) => (i.name || '') + ' ' + (i.variant || '')).join(' ')).toLowerCase()
-    return (filter === 'all' || r.status === filter) && hay.includes(s)
-  })
+  const filteredQuotes = quotes
+    .map((r, idx) => ({ r, idx }))
+    .filter(({ r }) => {
+      const s = qsearch.toLowerCase()
+      const items = Array.isArray(r.items) ? r.items : []
+      const hay = ((r.no || '') + ' ' + (r.customer?.name || '') + ' ' + items.map((i) => (i.name || '') + ' ' + (i.variant || '')).join(' ')).toLowerCase()
+      return (filter === 'all' || r.status === filter) && hay.includes(s)
+    })
+    .sort((a, b) => {
+      // ISO dates (YYYY-MM-DD) sort lexicographically; use original position as tie-breaker.
+      const cmp = String(a.r.date || '').localeCompare(String(b.r.date || '')) || (a.idx - b.idx)
+      return quoteSort === 'newest' ? -cmp : cmp
+    })
+    .map(({ r }) => r)
 
   const t = totals(q)
   const accepted = quotes.filter((x) => x.status === 'Accepted')
@@ -924,7 +973,7 @@ export default function App() {
                         <th className="py-2 px-3 text-xs text-slate-500 font-medium text-right w-[56px]">%</th>
                         <th className="py-2 px-3 text-xs text-slate-500 font-medium text-right w-[92px]">SRP</th>
                         <th className="py-2 px-3 text-xs text-slate-500 font-medium text-right w-[96px]">AMOUNT</th>
-                        <th className="py-2 px-3 text-xs text-slate-500 font-medium w-[32px]"></th>
+                        <th className="py-2 px-3 text-xs text-slate-500 font-medium text-right w-[78px]">ORDER</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -967,7 +1016,11 @@ export default function App() {
                               }} />
                             </td>
                             <td className="py-2 px-3 text-right">
-                              <button className="text-slate-400 hover:text-red-600 px-1" title="Remove line" onClick={() => setQ({ ...q, items: q.items.filter((_, xi) => xi !== i) })}><X size={14} /></button>
+                              <div className="inline-flex items-center gap-0.5">
+                                <button className="text-slate-400 hover:text-brand-blue disabled:opacity-25 disabled:hover:text-slate-400 px-0.5" title="Move part up" disabled={i === 0} onClick={() => moveItem(i, i - 1)}><ArrowUp size={14} /></button>
+                                <button className="text-slate-400 hover:text-brand-blue disabled:opacity-25 disabled:hover:text-slate-400 px-0.5" title="Move part down" disabled={i === q.items.length - 1} onClick={() => moveItem(i, i + 1)}><ArrowDown size={14} /></button>
+                                <button className="text-slate-400 hover:text-red-600 px-1" title="Remove line" onClick={() => setQ({ ...q, items: q.items.filter((_, xi) => xi !== i) })}><X size={14} /></button>
+                              </div>
                             </td>
                           </tr>
                         )
@@ -975,7 +1028,7 @@ export default function App() {
                     </tbody>
                   </table>
                   {!q.items.length && <p className="py-8 text-center text-slate-500">No items yet. Search above to add products.</p>}
-                  {!!q.items.length && <p className="py-2 text-xs text-slate-400">SRP auto-computes from Cost + %. Amount edits recompute markup %. You can still type any field manually.</p>}
+                  {!!q.items.length && <p className="py-2 text-xs text-slate-400">Use ↑ / ↓ to reorder parts. Saved product prices are used as-is — markup (%) only changes the SRP when you edit cost / % / SRP manually.</p>}
                 </div>
               </CardContent></Card>
 
@@ -1025,7 +1078,13 @@ export default function App() {
                 </div>
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => { const copy = persistQuote(); if (copy) printQuote(copy) }}><Printer size={15} /> Print quotation</Button>
-                  <Button variant="ghost" size="sm" className="flex-1" onClick={resetQuote}>Clear</Button>
+                  <Button variant="ghost" size="sm" className="flex-1" onClick={() => setConfirmBox({
+                    title: 'Clear this quotation?',
+                    message: <>This will discard the quotation currently on the sheet{q.no ? <> (<b>{q.no}</b>)</> : null}{q.customer?.name ? <> for <b>{q.customer.name}</b></> : null}. Saved quotations will not be affected.</>,
+                    confirmLabel: 'Clear quotation',
+                    destructive: true,
+                    onConfirm: () => { resetQuote(); toast('Quotation cleared.') },
+                  })}>Clear</Button>
                 </div>
               </CardContent></Card>
               <Card className="border-dashed"><CardContent className="space-y-2">
@@ -1066,13 +1125,16 @@ export default function App() {
               <Select className="sm:!w-40" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
                 <option value="all">All statuses</option><option>Draft</option><option>Sent</option><option>Accepted</option><option>Declined</option>
               </Select>
+              <Select className="sm:!w-40" value={quoteSort} onChange={(e) => setQuoteSort(e.target.value as typeof quoteSort)} title="Sort quotations by date">
+                <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+              </Select>
               {(qsearch || filter !== 'all') && <Button variant="ghost" size="sm" onClick={() => { setQsearch(''); setFilter('all') }}>Clear</Button>}
             </CardContent></Card>
             <p className="text-sm text-slate-500">{filteredQuotes.length} of {quotes.length} quotations {qsearch && <>matching “{qsearch}”</>}</p>
             <Card>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm min-w-[720px]">
-                  <thead className="text-left text-slate-500"><tr className="border-b"><th className="p-3 font-medium">No.</th><th>Customer</th><th>Date</th><th>Status</th><th className="text-right">Total</th><th className="p-3 text-right">Actions</th></tr></thead>
+                  <thead className="text-left text-slate-500"><tr className="border-b"><th className="p-3 font-medium">No.</th><th>Customer</th><th><button className="inline-flex items-center gap-1 hover:text-slate-700 dark:hover:text-slate-200" title="Toggle date sorting" onClick={() => setQuoteSort((d) => d === 'newest' ? 'oldest' : 'newest')}>Date {quoteSort === 'newest' ? <ArrowDown size={12} /> : <ArrowUp size={12} />}</button></th><th>Status</th><th className="text-right">Total</th><th className="p-3 text-right">Actions</th></tr></thead>
                   <tbody>
                     {filteredQuotes.map((r) => (
                       <tr key={r.id} className="border-b last:border-0 border-slate-100 dark:border-slate-800">
@@ -1540,6 +1602,21 @@ export default function App() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!confirmBox} onOpenChange={(o) => { if (!o) setConfirmBox(null) }}>
+        <DialogContent>
+          <DialogTitle>{confirmBox?.title}</DialogTitle>
+          <div className="text-sm text-slate-600 dark:text-slate-300">{confirmBox?.message}</div>
+          <div className="flex justify-end gap-2 pt-5">
+            <Button variant="outline" onClick={() => setConfirmBox(null)}>Cancel</Button>
+            <Button variant={confirmBox?.destructive ? 'destructive' : 'default'} onClick={() => {
+              const action = confirmBox?.onConfirm
+              setConfirmBox(null)
+              action?.()
+            }}>{confirmBox?.confirmLabel || 'Confirm'}</Button>
+          </div>
         </DialogContent>
       </Dialog>
 
